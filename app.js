@@ -566,8 +566,20 @@ $('generate').addEventListener('click', generate);
 $('makeFile').addEventListener('click', save);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW failed', e));
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch((e) => console.warn('SW failed', e));
+  // When a new version takes over, reload once so the new code runs.
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
 }
+// "Get the latest version": drop the saved copy of the app and reload from the server. Settings and template are kept.
+$('forceUpdate').addEventListener('click', async (e) => {
+  e.preventDefault();
+  try {
+    for (const r of (await navigator.serviceWorker?.getRegistrations()) || []) await r.unregister();
+    for (const k of await caches.keys()) await caches.delete(k);
+  } catch (err) { console.warn(err); }
+  location.replace(location.pathname + '?fresh=' + Date.now());
+});
 
 // For automated tests only.
 window.__lp = { get handler() { return handler; }, get review() { return review; } };
