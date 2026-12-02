@@ -333,7 +333,7 @@ function cartoonUrl(scene, seed) {
 async function searchOpenverse(query) {
   const u = new URL('https://api.openverse.org/v1/images/');
   Object.entries({ q: query, category: 'illustration,digitized_artwork', page_size: '12', mature: 'false' }).forEach(([k, v]) => u.searchParams.set(k, v));
-  const res = await fetch(u);
+  const res = await fetchWithTimeout(u, 10000);
   if (!res.ok) return [];
   const data = await res.json().catch(() => ({}));
   return (data.results || []).map((r) => r.thumbnail).filter(Boolean);
@@ -344,7 +344,7 @@ async function searchWikimedia(query) {
     action: 'query', format: 'json', origin: '*', generator: 'search', gsrnamespace: '6', gsrlimit: '12',
     gsrsearch: `${query} filetype:bitmap`, prop: 'imageinfo', iiprop: 'url|mime', iiurlwidth: '600',
   }).forEach(([k, v]) => u.searchParams.set(k, v));
-  const res = await fetch(u);
+  const res = await fetchWithTimeout(u, 10000);
   if (!res.ok) return [];
   const data = await res.json();
   const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
@@ -354,8 +354,16 @@ async function searchPictures(query) {
   const [ov, wm] = await Promise.all([searchOpenverse(query).catch(() => []), searchWikimedia(query).catch(() => [])]);
   return [...ov, ...wm];
 }
-async function pictureFromUrl(url) {
-  const res = await fetch(url);
+// fetch that gives up after `ms` milliseconds instead of spinning forever
+async function fetchWithTimeout(url, ms, opts = {}) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try { return await fetch(url, { ...opts, signal: ctl.signal }); }
+  catch (e) { throw new Error(e.name === 'AbortError' ? 'took too long' : 'could not connect'); }
+  finally { clearTimeout(t); }
+}
+async function pictureFromUrl(url, ms = 15000) {
+  const res = await fetchWithTimeout(url, ms);
   if (!res.ok) throw new Error('Could not download the picture');
   return shrink(await res.blob(), 700);
 }
@@ -521,30 +529,32 @@ async function cartoonPicture(s) {
   s.loading = true; s.msg = 'Drawing a cartoon… this can take up to 30 seconds.'; renderPic(s);
   try {
     s.seed = (s.seed || Math.floor(Math.random() * 100000)) + 1;
-    try { s.img = await pictureFromUrl(cartoonUrl(s.scene, s.seed)); }
-    catch (e) { await new Promise((r) => setTimeout(r, 4000)); s.img = await pictureFromUrl(cartoonUrl(s.scene, s.seed)); } // busy: retry once
+    try { s.img = await pictureFromUrl(cartoonUrl(s.scene, s.seed), 45000); }
+    catch (e) { s.msg = 'Still drawing… trying once more.'; renderPic(s); await new Promise((r) => setTimeout(r, 3000)); s.img = await pictureFromUrl(cartoonUrl(s.scene, s.seed + 7), 45000); }
     s.msg = '';
   } catch (e) {
     console.warn(e);
-    s.msg = 'Couldn\'t draw a cartoon right now. Try again, or tap Web picture.';
-  } finally {
-    s.loading = false; renderPic(s);
+    s.loading = false;
+    s.msg = 'The cartoon service didn\'t answer (' + e.message + '). Looking for a web picture instead…';
+    renderPic(s);
+    return nextPicture(s, true); // fall back to web pictures
   }
+  s.loading = false; renderPic(s);
 }
 
-async function nextPicture(s) {
+async function nextPicture(s, fromCartoon = false) {
   if (!s.query) { s.msg = 'Type a few English words to search for a picture, or use your own photo.'; renderPic(s); return; }
   s.loading = true; s.msg = ''; renderPic(s);
   try {
     if (!s.results) { s.results = await searchPictures(s.query); s.ri = -1; }
-    if (!s.results.length) throw new Error('No web pictures found for "' + s.query + '". Try New cartoon, or use your own photo.');
+    if (!s.results.length) throw new Error('No web pictures found for "' + s.query + '".');
     for (let tries = 0; ; tries++) { // try the next few in case one fails to download
       s.ri = (s.ri + 1) % s.results.length;
-      try { s.img = await pictureFromUrl(s.results[s.ri]); break; } catch (e) { if (tries >= 2) throw e; }
+      try { s.img = await pictureFromUrl(s.results[s.ri]); break; } catch (e) { if (tries >= 2 || tries >= s.results.length - 1) throw new Error('Web pictures aren\'t loading right now (' + e.message + ').'); }
     }
   } catch (e) {
     console.warn(e);
-    s.msg = e.message || 'Couldn\'t get a picture. Use "My photo" instead.';
+    s.msg = (e.message || 'Couldn\'t get a picture.') + (fromCartoon ? ' Tap New cartoon to try again later,' : ' Try New cartoon,') + ' or use My photo / a textbook photo.';
   } finally {
     s.loading = false; renderPic(s);
   }
