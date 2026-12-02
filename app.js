@@ -2,7 +2,7 @@
    Everything runs in the browser. Settings live in localStorage, the template in IndexedDB. */
 'use strict';
 
-const DEFAULT_MODEL = 'gemini-2.5-flash'; // free-tier model; change in localStorage "lp.model" if Google renames it
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite'; // free-tier model Google recommends (Dec 2026); the app switches automatically if it's retired
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -193,20 +193,53 @@ function initPhotos() {
 }
 
 /* ---------- Gemini ---------- */
+// Google retires model names over time. We start with DEFAULT_MODEL, and if Google says a model is gone,
+// we switch to the one it suggests, or the newest "flash" model this key can use, and remember it.
+async function listFlashModels(key) {
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
+  if (!res.ok) return [];
+  const data = await res.json().catch(() => ({}));
+  const ver = (n) => parseFloat((/gemini-(\d+(?:\.\d+)?)/.exec(n) || [])[1] || '0');
+  return (data.models || [])
+    .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map((m) => m.name.replace(/^models\//, ''))
+    .filter((n) => /^gemini-[\d.]+-flash/.test(n) && !/image|tts|audio|live|embed|preview|exp/.test(n))
+    .sort((x, y) => ver(y) - ver(x) || (/lite/.test(x) ? 1 : 0) - (/lite/.test(y) ? 1 : 0));
+}
+
+async function geminiOnce(model, key, body) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  return { res, data, msg: data?.error?.message || res.statusText };
+}
+
 async function callGemini(prompt, images) {
   const key = store.get('apiKey');
-  const model = store.get('model', DEFAULT_MODEL);
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const body = {
     contents: [{ role: 'user', parts: [{ text: prompt }, ...images.map((p) => ({ inline_data: { mime_type: p.mime, data: p.base64 } }))] }],
     generationConfig: { responseMimeType: 'application/json', temperature: 0.4 },
   };
-  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body) });
-  const data = await res.json().catch(() => ({}));
+  const tried = new Set();
+  let model = store.get('model', '') || DEFAULT_MODEL;
+  let r, fallbacks = null;
+  for (;;) {
+    tried.add(model);
+    r = await geminiOnce(model, key, body);
+    const gone = (r.res.status === 404 || r.res.status === 400) && /no longer available|not found|not supported|deprecated|retired/i.test(r.msg);
+    if (!gone) break;
+    const suggested = (/models\/([\w.-]+)/.exec(r.msg.replace(/models\/[\w.-]+ is/, '')) || [])[1];
+    if (!fallbacks) fallbacks = [suggested, ...(await listFlashModels(key))].filter(Boolean);
+    const next = fallbacks.find((m) => !tried.has(m));
+    if (!next) break;
+    model = next;
+  }
+  if (r.res.ok && model !== store.get('model', '')) store.set('model', model);
+  const { res, data, msg } = r;
   if (!res.ok) {
-    const msg = data?.error?.message || res.statusText;
     if (res.status === 400 && /API key/i.test(msg)) throw new Error('Google says the API key isn\'t valid. Check it in Setup.');
     if (res.status === 429) throw new Error('You\'ve hit the free limit for now. Wait a minute and try again.');
+    if (res.status === 503) throw new Error('Gemini is busy right now. Wait a minute and try again.');
     throw new Error('Gemini error (' + res.status + '): ' + msg);
   }
   const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
