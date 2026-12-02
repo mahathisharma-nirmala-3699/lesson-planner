@@ -131,6 +131,15 @@
       <p class="small" style="margin:0 0 8px">You can still add or remove a picture in any section before saving.</p>
       <div id="imageSections" class="checks"></div>
     </div>
+
+    <label>Back up your setup</label>
+    <p class="small" style="margin:0 0 8px">Saves your key, template, rules and choices in one file (keep it in Files or iCloud). Load it on another phone, or if the app ever forgets your setup.</p>
+    <div class="row">
+      <button type="button" id="exportSetup">💾 Save setup file</button>
+      <button type="button" id="importSetupBtn">📂 Load setup file</button>
+    </div>
+    <input type="file" id="importSetup" class="hidden">
+    <div class="status" id="setupStatus" role="status" aria-live="polite"></div>
   </details>
 
   <!-- This week -->
@@ -176,10 +185,10 @@
   </section>
 
   <p class="small" style="text-align:center;margin-top:20px">Everything stays on this phone. Photos are sent only to Google Gemini to read them.</p>
-  <p class="small" style="text-align:center">Version 11 · <a href="#" id="forceUpdate">Get the latest version</a></p>
+  <p class="small" style="text-align:center">Version 12 · <a href="#" id="forceUpdate">Get the latest version</a></p>
 </main>
 
 <input type="file" id="picInput" accept="image/*" class="hidden">
-<script src="jszip.min.js?v=11"></script>
-<script src="templates.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="jszip.min.js?v=12"></script>
+<script src="templates.js?v=12"></script>
+<script src="app.js?v=12"></script>

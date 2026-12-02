@@ -119,6 +119,52 @@ async function initSetup() {
   });
 }
 
+/* ---------- backup / restore setup ---------- */
+const SETUP_KEYS = ['apiKey', 'rules', 'language', 'imageSections', 'subject', 'klass', 'year', 'model'];
+const toB64 = (buf) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
+
+async function exportSetup() {
+  const data = { app: 'lesson-planner', saved: new Date().toISOString(), settings: {} };
+  for (const k of SETUP_KEYS) { const v = store.get(k, null); if (v != null) data.settings[k] = v; }
+  if (template) data.template = { name: template.name, base64: toB64(template.buffer) };
+  const file = new File([JSON.stringify(data)], 'lesson-planner-setup.json', { type: 'application/json' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: file.name }); }
+    else {
+      const url = URL.createObjectURL(file);
+      const a = document.createElement('a'); a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    }
+    showStatus('Setup file ready. Keep it in Files or iCloud Drive. It contains your API key, so don\'t share it.', false, $('setupStatus'));
+  } catch (e) { if (e.name !== 'AbortError') showStatus('Couldn\'t save the setup file: ' + e.message, true, $('setupStatus')); }
+}
+
+async function importSetup(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    if (data.app !== 'lesson-planner') throw new Error('this isn\'t a Lesson Planner setup file');
+    for (const [k, v] of Object.entries(data.settings || {})) if (SETUP_KEYS.includes(k)) store.set(k, v);
+    if (data.template?.base64) {
+      const buffer = b64ToBytes(data.template.base64).buffer;
+      template = { name: data.template.name, buffer };
+      try { await idbPut('template', template); } catch (e) { console.warn(e); }
+    }
+    $('apiKey').value = store.get('apiKey'); $('rules').value = store.get('rules'); $('language').value = store.get('language', 'Hindi');
+    for (const [id, key] of DETAIL_FIELDS) if (key !== 'lesson') $(id).value = store.get(key, $(id).value);
+    refreshSetup();
+    await loadHandler();
+    showStatus('Setup loaded. You\'re ready to go.', false, $('setupStatus'));
+  } catch (e) { showStatus('Couldn\'t load that file: ' + e.message, true, $('setupStatus')); }
+}
+
+function initBackup() {
+  $('exportSetup').onclick = exportSetup;
+  $('importSetupBtn').onclick = () => $('importSetup').click();
+  $('importSetup').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importSetup(f); });
+  // Ask the browser not to clear our saved data when space runs low.
+  try { navigator.storage?.persist?.(); } catch {}
+}
+
 /* ---------- lesson details ---------- */
 const DETAIL_FIELDS = [ // input id, storage key, default
   ['dSubject', 'subject', 'हिंदी'],
@@ -611,6 +657,7 @@ async function save() {
 
 /* ---------- boot ---------- */
 initDetails();
+initBackup();
 initSetup();
 initPhotos();
 $('generate').addEventListener('click', generate);
