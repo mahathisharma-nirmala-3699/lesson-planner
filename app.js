@@ -279,12 +279,16 @@ Write the content for EVERY section.
 - Do not repeat the section heading, subject, class, date or year inside the sections. Do not number the rows or add bullets.
 
 Pictures: for these sections, suggest one picture each: ${imgLetters.length ? imgLetters.join(', ') : '(none)'}.
-For each, give a short English search phrase that would find a simple, child-friendly picture on Wikimedia Commons (for example "sunrise illustration", "peacock", "village well"), and a short caption in ${lang}.
+The picture must show the LESSON ITSELF: its story, characters, places or objects (for example, for an Akbar-Birbal story: Akbar and Birbal talking in the Mughal court). Never picture the teaching method or the section's heading (no "role play", "students in class", "teacher with chart" pictures). Use a different moment or object from the lesson for each picture.
+For each picture give:
+- "scene": one English sentence describing that moment as a colourful cartoon for children, naming the characters and what they wear and do, and the setting.
+- "search": 2 to 4 English keywords about the lesson's characters or objects (for example "Akbar Birbal", "Mughal court", "earthen pot water").
+- "caption": a short caption in ${lang}.
 
 Heading details: the teacher may type the subject, lesson name and class in English or in Hindi written with English letters (for example "peene ka paani" or "Drinking water"). Give them back written in ${lang}${hindi ? ' Devanagari script (for example "peene ka paani" becomes "पीने का पानी", "Hindi" becomes "हिंदी")' : ''}. Transliterate Hindi words; translate English words. Keep class names like "III-A" or "5B" exactly as typed. If the lesson name is empty, use the lesson's title from the photos.
 
 Return JSON only, in this shape:
-{"details":{"subject":"...","lesson":"...","klass":"..."},"sections":[{"letter":"A","rows":["sentence one\\nsentence two", "...", "..."]}],"images":[{"letter":"B","search":"...","caption":"..."}]}`;
+{"details":{"subject":"...","lesson":"...","klass":"..."},"sections":[{"letter":"A","rows":["sentence one\\nsentence two", "...", "..."]}],"images":[{"letter":"B","scene":"...","search":"...","caption":"..."}]}`;
 }
 
 function fillsPrompt(h, d, rules, note) {
@@ -319,18 +323,36 @@ ${h.guide}
 - Write in a clear, professional teacher voice. Keep each entry concise.`;
 }
 
-/* ---------- free pictures (Wikimedia Commons) ---------- */
-async function searchPictures(query) {
+/* ---------- free pictures ----------
+   1. Cartoon made for this lesson by Pollinations (free, no key): https://pollinations.ai
+   2. Web search for illustrations: Openverse (free, openly licensed), then Wikimedia Commons. */
+function cartoonUrl(scene, seed) {
+  const prompt = `${scene}. Colourful cartoon illustration for Indian primary school children, storybook style, friendly faces, simple background, no text, no letters`;
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=768&height=512&nologo=true&seed=${seed}`;
+}
+async function searchOpenverse(query) {
+  const u = new URL('https://api.openverse.org/v1/images/');
+  Object.entries({ q: query, category: 'illustration,digitized_artwork', page_size: '12', mature: 'false' }).forEach(([k, v]) => u.searchParams.set(k, v));
+  const res = await fetch(u);
+  if (!res.ok) return [];
+  const data = await res.json().catch(() => ({}));
+  return (data.results || []).map((r) => r.thumbnail).filter(Boolean);
+}
+async function searchWikimedia(query) {
   const u = new URL('https://commons.wikimedia.org/w/api.php');
   Object.entries({
     action: 'query', format: 'json', origin: '*', generator: 'search', gsrnamespace: '6', gsrlimit: '12',
     gsrsearch: `${query} filetype:bitmap`, prop: 'imageinfo', iiprop: 'url|mime', iiurlwidth: '600',
   }).forEach(([k, v]) => u.searchParams.set(k, v));
   const res = await fetch(u);
-  if (!res.ok) throw new Error('Picture search failed');
+  if (!res.ok) return [];
   const data = await res.json();
   const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
   return pages.map((p) => p.imageinfo?.[0]).filter((ii) => ii && /jpeg|png/.test(ii.mime) && ii.thumburl).map((ii) => ii.thumburl);
+}
+async function searchPictures(query) {
+  const [ov, wm] = await Promise.all([searchOpenverse(query).catch(() => []), searchWikimedia(query).catch(() => [])]);
+  return [...ov, ...wm];
 }
 async function pictureFromUrl(url) {
   const res = await fetch(url);
@@ -369,6 +391,7 @@ async function generate() {
             letter: s.letter, title: s.title, text: Array.isArray(t) ? t.map((x) => String(x).trim()).filter(Boolean).join('\n\n') : (t || ''),
             wantsImg: imgLetters.includes(s.letter),
             query: imgs.get(s.letter)?.search || d.lesson || '', caption: imgs.get(s.letter)?.caption || '',
+            scene: imgs.get(s.letter)?.scene || imgs.get(s.letter)?.search || d.lesson || '',
             results: null, ri: -1, img: null,
           };
         }),
@@ -376,7 +399,7 @@ async function generate() {
       if (!review.sections.some((s) => s.text.trim())) throw new Error('Gemini didn\'t write anything. Check that the photos are clear and try again.');
       renderReview();
       showStatus('Done. Check each section below.');
-      review.sections.filter((s) => s.wantsImg).forEach((s) => nextPicture(s));
+      (async () => { for (const s of review.sections.filter((x) => x.wantsImg)) await cartoonPicture(s); })(); // one at a time: the free service allows one drawing at once
     } else {
       const out = await callGemini(fillsPrompt(handler, d, rules, note), photos);
       const seen = new Set();
@@ -430,7 +453,7 @@ function renderReview() {
       ta.value = s.text;
       ta.addEventListener('input', () => { s.text = ta.value; });
       s.el = d;
-      d.querySelector('.add-pic').onclick = () => { s.wantsImg = true; if (!s.query) s.query = details().lesson; renderPic(s); if (!s.img) nextPicture(s); };
+      d.querySelector('.add-pic').onclick = () => { s.wantsImg = true; if (!s.query) s.query = details().lesson; if (!s.scene) s.scene = review.heading?.lesson || details().lesson; renderPic(s); if (!s.img) cartoonPicture(s); };
       box.appendChild(d);
       renderPic(s);
     });
@@ -458,9 +481,10 @@ function renderPic(s) {
   wrap.innerHTML = `<div class="pic">
       <div class="pic-box">${s.loading ? '<span class="spinner"></span>' : s.img ? '<img alt="">' : '<span class="small">No picture yet</span>'}</div>
       <div class="pic-side">
-        <input type="text" class="pic-q" aria-label="Picture search words" placeholder="Search words, in English">
+        <textarea class="pic-scene" rows="2" aria-label="What the cartoon should show" placeholder="What the cartoon should show, in English"></textarea>
         <div class="pic-btns">
-          <button type="button" class="small-btn pic-next">🔄 Another</button>
+          <button type="button" class="small-btn pic-cartoon">🎨 New cartoon</button>
+          <button type="button" class="small-btn pic-next">🔎 Web picture</button>
           <button type="button" class="small-btn pic-book">📖 From textbook photos</button>
           <button type="button" class="small-btn pic-mine">📱 My photo</button>
           <button type="button" class="small-btn pic-del">✕ No picture</button>
@@ -468,9 +492,10 @@ function renderPic(s) {
         <div class="small pic-msg"></div>
       </div></div>`;
   if (s.img) wrap.querySelector('img').src = s.img.dataUrl;
-  const q = wrap.querySelector('.pic-q');
-  q.value = s.query || '';
-  q.addEventListener('change', () => { s.query = q.value.trim(); s.results = null; s.ri = -1; nextPicture(s); });
+  const q = wrap.querySelector('.pic-scene');
+  q.value = s.scene || '';
+  q.addEventListener('change', () => { s.scene = q.value.trim(); });
+  wrap.querySelector('.pic-cartoon').onclick = () => { s.scene = q.value.trim(); cartoonPicture(s); };
   wrap.querySelector('.pic-next').onclick = () => nextPicture(s);
   wrap.querySelector('.pic-book').onclick = () => {
     if (!photos.length) { s.msg = 'Add textbook photos in step 2 first.'; renderPic(s); return; }
@@ -491,12 +516,28 @@ function renderPic(s) {
   if (s.msg) wrap.querySelector('.pic-msg').textContent = s.msg;
 }
 
+async function cartoonPicture(s) {
+  if (!s.scene) { s.msg = 'Type what the picture should show, in English.'; renderPic(s); return; }
+  s.loading = true; s.msg = 'Drawing a cartoon… this can take up to 30 seconds.'; renderPic(s);
+  try {
+    s.seed = (s.seed || Math.floor(Math.random() * 100000)) + 1;
+    try { s.img = await pictureFromUrl(cartoonUrl(s.scene, s.seed)); }
+    catch (e) { await new Promise((r) => setTimeout(r, 4000)); s.img = await pictureFromUrl(cartoonUrl(s.scene, s.seed)); } // busy: retry once
+    s.msg = '';
+  } catch (e) {
+    console.warn(e);
+    s.msg = 'Couldn\'t draw a cartoon right now. Try again, or tap Web picture.';
+  } finally {
+    s.loading = false; renderPic(s);
+  }
+}
+
 async function nextPicture(s) {
   if (!s.query) { s.msg = 'Type a few English words to search for a picture, or use your own photo.'; renderPic(s); return; }
   s.loading = true; s.msg = ''; renderPic(s);
   try {
     if (!s.results) { s.results = await searchPictures(s.query); s.ri = -1; }
-    if (!s.results.length) throw new Error('No pictures found. Try other words, or use your own photo.');
+    if (!s.results.length) throw new Error('No web pictures found for "' + s.query + '". Try New cartoon, or use your own photo.');
     for (let tries = 0; ; tries++) { // try the next few in case one fails to download
       s.ri = (s.ri + 1) % s.results.length;
       try { s.img = await pictureFromUrl(s.results[s.ri]); break; } catch (e) { if (tries >= 2) throw e; }

@@ -1,5 +1,5 @@
 // Offline shell cache. Bump VERSION whenever app files change so phones pick up the update.
-const VERSION = 'lp-v9';
+const VERSION = 'lp-v10';
 const SHELL = ['./', 'index.html', 'app.js', 'templates.js', 'jszip.min.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
