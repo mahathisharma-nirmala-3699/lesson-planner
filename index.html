@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lesson Planner</title>
+<meta name="description" content="Turn photos of this week's lesson into your filled-in lesson plan template.">
+<meta name="theme-color" content="#2f6b4f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Planner">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  :root {
+    --bg: #f6f4ef; --card: #ffffff; --ink: #1d2320; --muted: #66706a;
+    --line: #e2ded5; --accent: #2f6b4f; --accent-ink: #ffffff; --soft: #e8f1ec;
+    --warn: #9a3b1d; --warn-soft: #fbece6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121513; --card: #1b201d; --ink: #eef1ee; --muted: #9aa49e;
+      --line: #2c332f; --accent: #6fbf95; --accent-ink: #0d1a13; --soft: #1f2c25;
+      --warn: #f0a185; --warn-soft: #3a2119;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121513; --card: #1b201d; --ink: #eef1ee; --muted: #9aa49e;
+    --line: #2c332f; --accent: #6fbf95; --accent-ink: #0d1a13; --soft: #1f2c25;
+    --warn: #f0a185; --warn-soft: #3a2119;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    padding: env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 24px);
+  }
+  header { padding: 20px 16px 8px; max-width: 640px; margin: 0 auto; }
+  header h1 { font-size: 28px; margin: 0; letter-spacing: -0.02em; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  main { max-width: 640px; margin: 0 auto; padding: 0 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 14px 0; }
+  .card h2 { font-size: 18px; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+  .step { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--soft); color: var(--accent); font-size: 13px; font-weight: 700; }
+  .hint { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+  label { display: block; font-weight: 600; font-size: 14px; margin: 12px 0 6px; }
+  input[type=text], input[type=password], input[type=date], textarea {
+    width: 100%; font: inherit; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  }
+  textarea { min-height: 84px; resize: vertical; }
+  button, .btn {
+    -webkit-appearance: none; appearance: none; font: inherit; font-weight: 600;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    border-radius: 12px; padding: 12px 16px; cursor: pointer; display: inline-flex;
+    align-items: center; justify-content: center; gap: 8px; text-decoration: none;
+  }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); width: 100%; font-size: 17px; padding: 14px; }
+  button:disabled { opacity: .5; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row > * { flex: 1 1 140px; }
+  .file-pill { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--soft); border-radius: 10px; padding: 10px 12px; font-size: 15px; word-break: break-all; }
+  .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; margin-top: 12px; }
+  .thumb { position: relative; aspect-ratio: 3/4; border-radius: 10px; overflow: hidden; background: var(--bg); border: 1px solid var(--line); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb button { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; border: 0; font-size: 16px; }
+  .status { margin: 12px 0 0; font-size: 15px; color: var(--muted); min-height: 1.4em; }
+  .status.err { color: var(--warn); background: var(--warn-soft); padding: 10px 12px; border-radius: 10px; }
+  .fill { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+  .fill:first-child { border-top: 0; }
+  .fill .where { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .fill textarea { min-height: 60px; }
+  .fill .skip { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; margin-top: 4px; font-weight: 400; }
+  details summary { cursor: pointer; font-weight: 600; list-style: none; }
+  details summary::-webkit-details-marker { display: none; }
+  .done-badge { font-size: 13px; font-weight: 600; color: var(--accent); margin-left: auto; }
+  .hidden { display: none !important; }
+  .spinner { width: 18px; height: 18px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  a { color: var(--accent); }
+  .small { font-size: 13px; color: var(--muted); }
+  input[type=date] { -webkit-appearance: none; appearance: none; min-height: 44px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  .grid2 > div { min-width: 0; }
+  .span2 { grid-column: 1 / -1; }
+  .checks { display: grid; gap: 6px; }
+  label.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; font-size: 14px; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+  label.check input { margin-top: 3px; width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
+  .sec-title { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+  .small-btn { padding: 8px 10px; font-size: 14px; border-radius: 10px; }
+  .pic-actions { margin-top: 8px; }
+  .pic { display: grid; grid-template-columns: 112px 1fr; gap: 10px; margin-top: 10px; align-items: start; }
+  .pic-box { width: 112px; height: 112px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); display: grid; place-items: center; overflow: hidden; text-align: center; padding: 4px; }
+  .pic-box img { width: 100%; height: 100%; object-fit: contain; }
+  .pic-side { min-width: 0; display: grid; gap: 8px; }
+  .pic-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Lesson Planner</h1>
+  <p>Photos of the lesson in, your plan out.</p>
+</header>
+<main>
+
+  <!-- Setup: key, template, rules -->
+  <details class="card" id="setup" open>
+    <summary><h2><span class="step">1</span> Setup <span class="done-badge hidden" id="setupDone">Ready ✓</span></h2></summary>
+    <p class="hint">You only do this once. It stays saved on this phone.</p>
+
+    <label for="apiKey">Gemini API key</label>
+    <input type="password" id="apiKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your free key here">
+    <p class="small">Free from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. It never leaves this phone except to talk to Google.</p>
+
+    <label>Your lesson plan template (Excel, CSV or Word)</label>
+    <div id="templateInfo" class="file-pill hidden"><span id="templateName"></span><button type="button" id="templateClear" aria-label="Remove template">✕</button></div>
+    <input type="file" id="templateInput" accept=".xlsx,.csv,.docx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+
+    <label for="rules">Your rules for filling it in</label>
+    <textarea id="rules" placeholder="For example:&#10;- Use simple Hindi for Class 3.&#10;- Always include one group activity.&#10;- Leave the Reflection box empty."></textarea>
+
+    <label for="language">Write the content in</label>
+    <input type="text" id="language" placeholder="Hindi">
+
+    <div id="imageSectionsWrap" class="hidden">
+      <label>Add pictures to these sections</label>
+      <p class="small" style="margin:0 0 8px">You can still add or remove a picture in any section before saving.</p>
+      <div id="imageSections" class="checks"></div>
+    </div>
+  </details>
+
+  <!-- This week -->
+  <section class="card">
+    <h2><span class="step">2</span> This lesson</h2>
+    <div class="grid2">
+      <div><label for="dSubject">Subject</label><input type="text" id="dSubject"></div>
+      <div><label for="dClass">Class</label><input type="text" id="dClass" placeholder="e.g. III-A"></div>
+      <div class="span2"><label for="dLesson">Lesson / topic</label><input type="text" id="dLesson" placeholder="e.g. पाठ 5 – दिन और रात"></div>
+      <div><label for="dDate">Date</label><input type="date" id="dDate"></div>
+      <div><label for="dYear">Academic year</label><input type="text" id="dYear" placeholder="2026-27"></div>
+    </div>
+    <label style="margin-top:16px">Photos of the lesson</label>
+    <p class="hint">Take photos or pick them from your library. Add as many pages as you need.</p>
+    <div class="row">
+      <button type="button" id="addCamera">📷 Take photo</button>
+      <button type="button" id="addLibrary">🖼️ Choose photos</button>
+    </div>
+    <input type="file" id="cameraInput" accept="image/*" capture="environment" class="hidden">
+    <input type="file" id="libraryInput" accept="image/*" multiple class="hidden">
+    <div class="thumbs" id="thumbs"></div>
+
+    <label for="weekNote">Anything special this week? (optional)</label>
+    <textarea id="weekNote" style="min-height:60px" placeholder="For example: focus on new words; we have a test on Friday."></textarea>
+  </section>
+
+  <!-- Generate -->
+  <section class="card">
+    <h2><span class="step">3</span> Fill in my plan</h2>
+    <button type="button" class="primary" id="generate">Fill in my plan</button>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+  </section>
+
+  <!-- Review -->
+  <section class="card hidden" id="reviewCard">
+    <h2><span class="step">4</span> Check and save</h2>
+    <p class="hint">Here's what will go into your template. Fix anything you like, then save. A blank line starts a new row in the spreadsheet.</p>
+    <div id="fills"></div>
+    <div class="row" style="margin-top:12px">
+      <button type="button" class="primary" id="makeFile">Save lesson plan</button>
+    </div>
+    <div class="status" id="saveStatus" role="status" aria-live="polite"></div>
+  </section>
+
+  <p class="small" style="text-align:center;margin-top:20px">Everything stays on this phone. Photos are sent only to Google Gemini to read them.</p>
+</main>
+
+<input type="file" id="picInput" accept="image/*" class="hidden">
+<script src="jszip.min.js"></script>
+<script src="templates.js"></script>
+<script src="app.js"></script>
