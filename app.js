@@ -248,8 +248,10 @@ Write the content for EVERY section.
 Pictures: for these sections, suggest one picture each: ${imgLetters.length ? imgLetters.join(', ') : '(none)'}.
 For each, give a short English search phrase that would find a simple, child-friendly picture on Wikimedia Commons (for example "sunrise illustration", "peacock", "village well"), and a short caption in ${lang}.
 
+Heading details: the teacher may type the subject, lesson name and class in English or in Hindi written with English letters (for example "peene ka paani" or "Drinking water"). Give them back written in ${lang}${hindi ? ' Devanagari script (for example "peene ka paani" becomes "पीने का पानी", "Hindi" becomes "हिंदी")' : ''}. Transliterate Hindi words; translate English words. Keep class names like "III-A" or "5B" exactly as typed. If the lesson name is empty, use the lesson's title from the photos.
+
 Return JSON only, in this shape:
-{"sections":[{"letter":"A","rows":["sentence one\\nsentence two", "...", "..."]}],"images":[{"letter":"B","search":"...","caption":"..."}]}`;
+{"details":{"subject":"...","lesson":"...","klass":"..."},"sections":[{"letter":"A","rows":["sentence one\\nsentence two", "...", "..."]}],"images":[{"letter":"B","search":"...","caption":"..."}]}`;
 }
 
 function fillsPrompt(h, d, rules, note) {
@@ -323,8 +325,11 @@ async function generate() {
       const out = await callGemini(planPrompt(plan, d, rules, note, store.get('language', 'Hindi') || 'Hindi', imgLetters), photos);
       const byLetter = new Map((out.sections || []).map((s) => [String(s.letter || '').toUpperCase(), s.rows ?? s.text]));
       const imgs = new Map((out.images || []).map((s) => [String(s.letter || '').toUpperCase(), s]));
+      const hd = out.details || {};
+      const pick = (k) => (typeof hd[k] === 'string' && hd[k].trim()) ? hd[k].trim() : d[k];
       review = {
         mode: 'plan',
+        heading: { subject: pick('subject'), lesson: pick('lesson'), klass: d.klass ? pick('klass') : '' },
         sections: plan.sections.map((s) => {
           const t = byLetter.get(s.letter);
           return {
@@ -367,6 +372,20 @@ function renderReview() {
   const box = $('fills');
   box.innerHTML = '';
   if (review.mode === 'plan') {
+    const hd = document.createElement('div');
+    hd.className = 'fill';
+    hd.innerHTML = `<div class="sec-title">Heading (as it will appear in the plan)</div>
+      <div class="grid2">
+        <div><label for="hSubject">Subject</label><input type="text" id="hSubject"></div>
+        <div><label for="hClass">Class</label><input type="text" id="hClass"></div>
+        <div class="span2"><label for="hLesson">Lesson / topic</label><input type="text" id="hLesson"></div>
+      </div>`;
+    for (const [id, k] of [['hSubject', 'subject'], ['hClass', 'klass'], ['hLesson', 'lesson']]) {
+      const inp = hd.querySelector('#' + id);
+      inp.value = review.heading[k] || '';
+      inp.addEventListener('input', () => { review.heading[k] = inp.value; });
+    }
+    box.appendChild(hd);
     review.sections.forEach((s) => {
       const d = document.createElement('div');
       d.className = 'fill';
@@ -476,7 +495,7 @@ async function save() {
         sections[s.letter] = s.text.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean); // blank line = next row
         if (s.wantsImg && s.img) images[s.letter] = { bytes: b64ToBytes(s.img.base64), mime: s.img.mime, width: s.img.width, height: s.img.height, caption: s.caption };
       }
-      blob = await handler.buildPlan({ details: details(), sections, images });
+      blob = await handler.buildPlan({ details: { ...details(), ...review.heading }, sections, images });
     } else {
       blob = await handler.build(review.fills.filter((f) => !f.skip));
     }
