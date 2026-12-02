@@ -2,6 +2,7 @@
    Everything runs in the browser. Settings live in localStorage, the template in IndexedDB. */
 'use strict';
 
+const DEFAULT_TEMPLATE = 'default-template.xlsx'; // the school template, built into the app
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite'; // free-tier model Google recommends (Dec 2026); the app switches automatically if it's retired
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -92,6 +93,12 @@ async function initSetup() {
   $('rules').value = store.get('rules');
   $('language').value = store.get('language', 'Hindi');
   try { const t = await idbGet('template'); if (t) template = t; } catch (e) { console.warn(e); }
+  if (!template) { // first run: use the school template that ships with the app
+    try {
+      const res = await fetch(DEFAULT_TEMPLATE);
+      if (res.ok) { template = { name: 'Lesson plan.xlsx', buffer: await res.arrayBuffer() }; try { await idbPut('template', template); } catch {} }
+    } catch (e) { console.warn('No default template', e); }
+  }
   refreshSetup();
   await loadHandler();
   if ($('apiKey').value && template) $('setup').open = false;
@@ -117,6 +124,53 @@ async function initSetup() {
     try { await idbDel('template'); } catch {}
     refreshSetup(); renderImageSections();
   });
+}
+
+/* ---------- setup link: one link that sets everything up on another phone ----------
+   The settings travel in the part of the link after "#", which browsers never send to any server.
+   The link stays in the address bar so that "Add to Home Screen" on iPhone keeps it too. */
+const LINK_KEYS = ['apiKey', 'rules', 'language', 'imageSections', 'subject', 'klass', 'year'];
+const b64url = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64url = (s) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
+let cameFromSetupLink = false;
+
+function applySetupLink() {
+  const m = /[#&]s=([\w-]+)/.exec(location.hash);
+  if (!m) return;
+  try {
+    const data = JSON.parse(unb64url(m[1]));
+    for (const k of LINK_KEYS) if (typeof data[k] === 'string') store.set(k, data[k]);
+    cameFromSetupLink = true;
+  } catch (e) { console.warn('Bad setup link', e); }
+}
+function makeSetupLink() {
+  const data = {};
+  for (const k of LINK_KEYS) { const v = store.get(k, null); if (v) data[k] = v; }
+  return location.origin + location.pathname + '#s=' + b64url(JSON.stringify(data));
+}
+async function shareSetupLink() {
+  if (!store.get('apiKey')) { showStatus('Add the Gemini API key first.', true, $('setupStatus')); return; }
+  const url = makeSetupLink();
+  const text = 'Lesson Planner – यह लिंक खोलें, ऐप तैयार है:';
+  try {
+    if (navigator.share) { await navigator.share({ title: 'Lesson Planner', text, url }); }
+    else { await navigator.clipboard.writeText(url); }
+    showStatus('Link ready. It contains your API key, so send it only to the person who will use the app.', false, $('setupStatus'));
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    try { await navigator.clipboard.writeText(url); showStatus('Link copied. Paste it in WhatsApp.', false, $('setupStatus')); }
+    catch { prompt('Copy this link:', url); }
+  }
+}
+function isStandalone() { return navigator.standalone === true || matchMedia('(display-mode: standalone)').matches; }
+function initWelcome() {
+  // iPhone Home Screen apps keep their own storage and start from the page's link, so when the settings
+  // arrive by link we leave out the manifest; iPhone then keeps the full link (with settings) on the icon.
+  if (!/[#&]s=/.test(location.hash)) {
+    const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.appendChild(l);
+  }
+  if (cameFromSetupLink && !isStandalone()) $('welcome').classList.remove('hidden');
+  $('welcomeClose').onclick = () => $('welcome').classList.add('hidden');
 }
 
 /* ---------- backup / restore setup ---------- */
@@ -656,8 +710,11 @@ async function save() {
 }
 
 /* ---------- boot ---------- */
+applySetupLink();
+initWelcome();
 initDetails();
 initBackup();
+$('shareLink').onclick = shareSetupLink;
 initSetup();
 initPhotos();
 $('generate').addEventListener('click', generate);
@@ -676,7 +733,7 @@ $('forceUpdate').addEventListener('click', async (e) => {
     for (const r of (await navigator.serviceWorker?.getRegistrations()) || []) await r.unregister();
     for (const k of await caches.keys()) await caches.delete(k);
   } catch (err) { console.warn(err); }
-  location.replace(location.pathname + '?fresh=' + Date.now());
+  location.replace(location.pathname + '?fresh=' + Date.now() + location.hash);
 });
 
 // For automated tests only.

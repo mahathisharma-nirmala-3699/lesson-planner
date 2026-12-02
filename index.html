@@ -10,7 +10,6 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Planner">
-<link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
 <style>
@@ -82,6 +81,8 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   a { color: var(--accent); }
   .small { font-size: 13px; color: var(--muted); }
+  .welcome { border-color: var(--accent); background: var(--soft); }
+  .welcome p { margin: 6px 0; }
   input[type=date] { -webkit-appearance: none; appearance: none; min-height: 44px; }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
   .grid2 > div { min-width: 0; }
@@ -106,6 +107,16 @@
   <p>Photos of the lesson in, your plan out.</p>
 </header>
 <main>
+  <section class="card welcome hidden" id="welcome">
+    <h2>🙏 नमस्ते! ऐप तैयार है</h2>
+    <p>सब कुछ पहले से सेट है। आपको कुछ भी भरने की ज़रूरत नहीं।</p>
+    <p><b>फ़ोन की होम स्क्रीन पर ऐप जोड़ें:</b></p>
+    <p><b>iPhone:</b> नीचे <b>Share</b> बटन (⬆️) दबाएँ → <b>"Add to Home Screen"</b> → <b>Add</b>.<br>
+       <b>Android:</b> ऊपर <b>⋮</b> दबाएँ → <b>"Add to Home screen"</b>.</p>
+    <p>फिर हमेशा होम स्क्रीन वाले आइकन से ऐप खोलें।</p>
+    <p class="small">Everything is already set up. Add this page to the Home Screen and always open it from there.</p>
+    <button type="button" id="welcomeClose">ठीक है</button>
+  </section>
 
   <!-- Setup: key, template, rules -->
   <details class="card" id="setup" open>
@@ -131,6 +142,10 @@
       <p class="small" style="margin:0 0 8px">You can still add or remove a picture in any section before saving.</p>
       <div id="imageSections" class="checks"></div>
     </div>
+
+    <label>Set up another phone</label>
+    <p class="small" style="margin:0 0 8px">Makes one link with your key, rules and choices. Send it by WhatsApp; opening it sets up the app with nothing to type. The template is already built into the app.</p>
+    <button type="button" id="shareLink" style="width:100%">📤 Send a ready-to-use link</button>
 
     <label>Back up your setup</label>
     <p class="small" style="margin:0 0 8px">Saves your key, template, rules and choices in one file (keep it in Files or iCloud). Load it on another phone, or if the app ever forgets your setup.</p>
@@ -185,10 +200,10 @@
   </section>
 
   <p class="small" style="text-align:center;margin-top:20px">Everything stays on this phone. Photos are sent only to Google Gemini to read them.</p>
-  <p class="small" style="text-align:center">Version 12 · <a href="#" id="forceUpdate">Get the latest version</a></p>
+  <p class="small" style="text-align:center">Version 13 · <a href="#" id="forceUpdate">Get the latest version</a></p>
 </main>
 
 <input type="file" id="picInput" accept="image/*" class="hidden">
-<script src="jszip.min.js?v=12"></script>
-<script src="templates.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="jszip.min.js?v=13"></script>
+<script src="templates.js?v=13"></script>
+<script src="app.js?v=13"></script>

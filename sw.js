@@ -1,6 +1,6 @@
 // Offline shell cache. Bump VERSION whenever app files change so phones pick up the update.
-const VERSION = 'lp-v12';
-const SHELL = ['./', 'index.html', 'app.js', 'templates.js', 'jszip.min.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
+const VERSION = 'lp-v13';
+const SHELL = ['./', 'index.html', 'app.js', 'templates.js', 'jszip.min.js', 'default-template.xlsx', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
