@@ -449,7 +449,7 @@ function cartoonUrl(scene, seed) {
 async function searchOpenverse(query) {
   const u = new URL('https://api.openverse.org/v1/images/');
   Object.entries({ q: query, category: 'illustration,digitized_artwork', page_size: '12', mature: 'false' }).forEach(([k, v]) => u.searchParams.set(k, v));
-  const res = await fetchWithTimeout(u, 10000);
+  const res = await fetchWithTimeout(u, 8000);
   if (!res.ok) return [];
   const data = await res.json().catch(() => ({}));
   return (data.results || []).map((r) => r.thumbnail).filter(Boolean);
@@ -460,15 +460,24 @@ async function searchWikimedia(query) {
     action: 'query', format: 'json', origin: '*', generator: 'search', gsrnamespace: '6', gsrlimit: '12',
     gsrsearch: `${query} filetype:bitmap`, prop: 'imageinfo', iiprop: 'url|mime', iiurlwidth: '600',
   }).forEach(([k, v]) => u.searchParams.set(k, v));
-  const res = await fetchWithTimeout(u, 10000);
+  const res = await fetchWithTimeout(u, 8000);
   if (!res.ok) return [];
   const data = await res.json();
   const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
   return pages.map((p) => p.imageinfo?.[0]).filter((ii) => ii && /jpeg|png/.test(ii.mime) && ii.thumburl).map((ii) => ii.thumburl);
 }
-async function searchPictures(query) {
-  const [ov, wm] = await Promise.all([searchOpenverse(query).catch(() => []), searchWikimedia(query).catch(() => [])]);
-  return [...ov, ...wm];
+// Ask both sites at once and use whichever answers first with pictures.
+function searchPictures(query) {
+  return new Promise((resolve, reject) => {
+    let pending = 2, failed = 0;
+    const done = (list, err) => {
+      pending--; if (err) failed++;
+      if (list && list.length) { resolve(list); return; }
+      if (!pending) failed === 2 ? reject(new Error('Couldn\'t reach the picture websites (' + err.message + ').')) : resolve([]);
+    };
+    searchOpenverse(query).then((l) => done(l), (e) => done(null, e));
+    searchWikimedia(query).then((l) => done(l), (e) => done(null, e));
+  });
 }
 // fetch that gives up after `ms` milliseconds instead of spinning forever
 async function fetchWithTimeout(url, ms, opts = {}) {
@@ -620,7 +629,11 @@ function renderPic(s) {
   q.value = s.scene || '';
   q.addEventListener('change', () => { s.scene = q.value.trim(); });
   wrap.querySelector('.pic-cartoon').onclick = () => { s.scene = q.value.trim(); cartoonPicture(s); };
-  wrap.querySelector('.pic-next').onclick = () => nextPicture(s);
+  wrap.querySelector('.pic-next').onclick = () => {
+    const t = q.value.trim();
+    if (t && t !== s.query) { s.query = t; s.results = null; s.ri = -1; } // search for what's typed in the box
+    nextPicture(s);
+  };
   wrap.querySelector('.pic-book').onclick = () => {
     if (!photos.length) { s.msg = 'Add textbook photos in step 2 first.'; renderPic(s); return; }
     s.bi = ((s.bi ?? -1) + 1) % photos.length; // each tap shows the next textbook photo
@@ -659,18 +672,26 @@ async function cartoonPicture(s) {
 }
 
 async function nextPicture(s, fromCartoon = false) {
-  if (!s.query) { s.msg = 'Type a few English words to search for a picture, or use your own photo.'; renderPic(s); return; }
-  s.loading = true; s.msg = ''; renderPic(s);
-  try {
+  if (s.loading && !fromCartoon) return; // already busy, ignore extra taps
+  if (!s.query) { s.msg = 'Type a few English words in the box, then tap Web picture.'; renderPic(s); return; }
+  s.loading = true; s.msg = 'Searching the web for "' + s.query + '"…'; renderPic(s);
+  const job = (async () => {
     if (!s.results) { s.results = await searchPictures(s.query); s.ri = -1; }
-    if (!s.results.length) throw new Error('No web pictures found for "' + s.query + '".');
-    for (let tries = 0; ; tries++) { // try the next few in case one fails to download
+    if (!s.results.length) throw new Error('No web pictures found for "' + s.query + '". Try other words.');
+    let lastErr;
+    for (let tries = 0; tries < Math.min(3, s.results.length); tries++) { // the next few, in case one fails
       s.ri = (s.ri + 1) % s.results.length;
-      try { s.img = await pictureFromUrl(s.results[s.ri]); break; } catch (e) { if (tries >= 2 || tries >= s.results.length - 1) throw new Error('Web pictures aren\'t loading right now (' + e.message + ').'); }
+      try { return await pictureFromUrl(s.results[s.ri], 8000); } catch (e) { lastErr = e; }
     }
+    throw new Error('Web pictures aren\'t loading right now (' + (lastErr?.message || 'no answer') + ').');
+  })();
+  const limit = new Promise((_, rej) => setTimeout(() => rej(new Error('The web picture search took too long.')), 25000));
+  try {
+    s.img = await Promise.race([job, limit]);
+    s.msg = '';
   } catch (e) {
     console.warn(e);
-    s.msg = (e.message || 'Couldn\'t get a picture.') + (fromCartoon ? ' Tap New cartoon to try again later,' : ' Try New cartoon,') + ' or use My photo / a textbook photo.';
+    s.msg = (e.message || 'Couldn\'t get a picture.') + ' Try New cartoon, My photo or a textbook photo.';
   } finally {
     s.loading = false; renderPic(s);
   }
