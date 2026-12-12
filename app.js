@@ -46,6 +46,11 @@ function defaultYear() { // Indian academic year starts in April
   const d = new Date(); const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
   return `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
 }
+function dateRange() { // "08-12-2026 to 12-12-2026", or one date when both are the same
+  const f = $('dDate').value, t = $('dDateTo').value;
+  if (f && t && f !== t) return `${fmtDate(f)} to ${fmtDate(t)}`;
+  return fmtDate(f || t);
+}
 function fmtDate(iso) { if (!iso) return ''; const [y, m, d] = iso.split('-'); return `${d}-${m}-${y}`; } // DD-MM-YYYY (guess)
 
 /* ---------- setup ---------- */
@@ -248,11 +253,15 @@ function initDetails() {
     $(id).addEventListener('input', () => store.set(key, $(id).value));
   }
   $('dDate').value = todayISO();
+  $('dDateTo').value = todayISO();
+  // Keep "to" on or after "from".
+  $('dDate').addEventListener('change', () => { if (!$('dDateTo').value || $('dDateTo').value < $('dDate').value) $('dDateTo').value = $('dDate').value; });
+  $('dDateTo').addEventListener('change', () => { if ($('dDate').value && $('dDateTo').value && $('dDateTo').value < $('dDate').value) $('dDate').value = $('dDateTo').value; });
 }
 function details() {
   return {
     subject: $('dSubject').value.trim(), klass: $('dClass').value.trim(), year: $('dYear').value.trim(),
-    lesson: $('dLesson').value.trim(), date: fmtDate($('dDate').value),
+    lesson: $('dLesson').value.trim(), date: dateRange(),
   };
 }
 
