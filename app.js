@@ -103,7 +103,22 @@ async function initSetup() {
   await loadHandler();
   if ($('apiKey').value && template) $('setup').open = false;
 
-  $('apiKey').addEventListener('input', () => { store.set('apiKey', $('apiKey').value.trim()); refreshSetup(); });
+  $('apiKey').addEventListener('input', () => {
+    const v = $('apiKey').value.trim();
+    // Pasting the whole setup link here restores everything in one go.
+    if (/[#&]s=/.test(v)) {
+      if (applySetupLink(v)) {
+        $('apiKey').value = store.get('apiKey'); $('rules').value = store.get('rules'); $('language').value = store.get('language', 'Hindi');
+        for (const [id, key] of DETAIL_FIELDS) if (key !== 'lesson') $(id).value = store.get(key, $(id).value);
+        renderImageSections(); refreshSetup();
+        showStatus('Setup restored from the link. You\'re ready to go.', false, $('setupStatus'));
+        return;
+      }
+      showStatus('That link didn\'t work. Ask for a new setup link.', true, $('setupStatus'));
+      return;
+    }
+    store.set('apiKey', v); refreshSetup();
+  });
   $('rules').addEventListener('input', () => store.set('rules', $('rules').value));
   $('language').addEventListener('input', () => store.set('language', $('language').value));
   $('templateInput').addEventListener('change', async (e) => {
@@ -134,14 +149,15 @@ const b64url = (s) => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').
 const unb64url = (s) => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
 let cameFromSetupLink = false;
 
-function applySetupLink() {
-  const m = /[#&]s=([\w-]+)/.exec(location.hash);
-  if (!m) return;
+function applySetupLink(text = location.hash) {
+  const m = /[#&]s=([\w-]+)/.exec(text);
+  if (!m) return false;
   try {
     const data = JSON.parse(unb64url(m[1]));
     for (const k of LINK_KEYS) if (typeof data[k] === 'string') store.set(k, data[k]);
-    cameFromSetupLink = true;
-  } catch (e) { console.warn('Bad setup link', e); }
+    if (text === location.hash) cameFromSetupLink = true;
+    return true;
+  } catch (e) { console.warn('Bad setup link', e); return false; }
 }
 function makeSetupLink() {
   const data = {};
